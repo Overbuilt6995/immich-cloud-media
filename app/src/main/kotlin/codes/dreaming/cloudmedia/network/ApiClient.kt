@@ -65,7 +65,8 @@ object ApiClient {
   @Volatile internal lateinit var media: MediaClient
     private set
   @Volatile private var lanRoute: LanRoute? = null
-  @Volatile private var customHeaders: Headers = headersOf()
+  @Volatile var customHeaders: Headers = headersOf()
+    private set
   private lateinit var keyManager: KeyChainKeyManager
   private lateinit var cache: Cache
   private var initialized = false
@@ -79,7 +80,7 @@ object ApiClient {
       prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       connectivity = appContext.getSystemService(ConnectivityManager::class.java)
       keyManager = KeyChainKeyManager(appContext)
-      customHeaders = parseHeaders(customHeadersText) ?: headersOf()
+      customHeaders = parseHeaders(headerPairs(prefs.getString(KEY_CUSTOM_HEADERS, null).orEmpty())) ?: headersOf()
 
       cache = Cache(File(appContext.cacheDir, "okhttp_api").apply { mkdirs() }, CACHE_SIZE_BYTES)
       client = buildClient()
@@ -197,8 +198,6 @@ object ApiClient {
       keyManager.forget()
       replaceClient()
     }
-
-  val customHeadersText: String get() = prefs.getString(KEY_CUSTOM_HEADERS, null).orEmpty()
 
   fun saveCustomHeaders(headers: Headers) {
     customHeaders = headers

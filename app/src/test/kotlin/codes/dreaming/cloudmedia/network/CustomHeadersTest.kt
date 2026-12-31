@@ -23,7 +23,7 @@ class CustomHeadersTest {
   private val other = MockWebServer().apply { useHttps(tls.sslSocketFactory(), false) }
   private val plain = MockWebServer()
   private val primary = apiBase(wan.url("/").toString())!!
-  private val headers = parseHeaders("CF-Access-Client-Id: id\nCF-Access-Client-Secret: secret")!!
+  private val headers = parseHeaders(listOf("CF-Access-Client-Id" to "id", "CF-Access-Client-Secret" to "secret"))!!
   private val base = OkHttpClient.Builder().sslSocketFactory(tls.sslSocketFactory(), tls.trustManager).build()
   private val client = clientFor(primary)
 
@@ -38,15 +38,19 @@ class CustomHeadersTest {
 
   private fun MockWebServer.secret() = takeRequest().getHeader("CF-Access-Client-Secret")
 
-  @Test fun parsesOneHeaderPerLine() {
-    val parsed = parseHeaders("\n  X-One :  a:b \r\nX-Two: 2\n")!!
+  @Test fun readsStoredHeadersAndSkipsEmptyRows() {
+    val parsed = parseHeaders(headerPairs("X-One: a:b\nX-Two: 2") + ("" to " "))!!
     assertEquals(listOf("X-One" to "a:b", "X-Two" to "2"), parsed.toList())
-    assertEquals(0, parseHeaders(" \n")!!.size)
+    assertEquals(0, parseHeaders(headerPairs(""))!!.size)
   }
 
   @Test fun rejectsBrokenAndReservedHeaders() {
-    for (text in listOf("no colon", "Name:", ": value", "Bad Name: x", "X-A: caf\u00e9", "cookie: a=b", "X-API-Key: k", "Range: x")) {
-      assertNull(text, parseHeaders(text))
+    val bad = listOf(
+      "Name" to "", "" to "value", "Bad Name" to "x", "X-A: b" to "c", "X-A" to "caf\u00e9",
+      "cookie" to "a=b", "X-API-Key" to "k", "Range" to "x",
+    )
+    for (pair in bad) {
+      assertNull(pair.toString(), parseHeaders(listOf(pair)))
     }
   }
 

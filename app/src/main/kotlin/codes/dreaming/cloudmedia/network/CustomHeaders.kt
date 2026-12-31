@@ -11,13 +11,16 @@ private val RESERVED = setOf(
   "transfer-encoding", "x-api-key",
 )
 
-// One "Name: value" per line. Returns null if any line is not a header the user may set.
-internal fun parseHeaders(text: String): Headers? {
+// Splits the stored form, one "Name: value" per line.
+internal fun headerPairs(text: String): List<Pair<String, String>> =
+  text.lines().filter { it.isNotBlank() }.map { it.substringBefore(":") to it.substringAfter(":", "") }
+
+// Skips empty pairs. Returns null if any other pair is not a header the user may set.
+internal fun parseHeaders(pairs: List<Pair<String, String>>): Headers? {
   val headers = Headers.Builder()
-  for (line in text.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
-    val name = line.substringBefore(":").trim()
-    val value = line.substringAfter(":", "").trim()
-    if (value.isEmpty() || name.lowercase() in RESERVED) return null
+  for ((name, value) in pairs.map { (name, value) -> name.trim() to value.trim() }) {
+    if (name.isEmpty() && value.isEmpty()) continue
+    if (value.isEmpty() || ':' in name || name.lowercase() in RESERVED) return null
     try {
       headers.set(name, value)
     } catch (_: IllegalArgumentException) {

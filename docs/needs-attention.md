@@ -11,4 +11,4 @@
 
 ### N2 — ⏸ 🟡 blocked — not tested against the real server
 
-2026-12-31: tested on an emulator with a fake HTTPS server only. Unproven: Cloudflare Access with a real token, the gallery fork's API, and browsing in the photo picker on Android 17. Release build (`33e77d2`) installed on the Pixel the same day. Needs an Access service token and an API key, which Joash enters in the app.
+2026-12-31: tested on an emulator with a fake HTTPS server only. Unproven: Cloudflare Access with a real token, the gallery fork's API, and browsing in the photo picker on Android 17. Release build (`33e77d2`) installed on the Pixel the same day. The name and value boxes (`00b1054`) are newer than that build and are not on the phone yet. Needs an Access service token and an API key, which Joash enters in the app.

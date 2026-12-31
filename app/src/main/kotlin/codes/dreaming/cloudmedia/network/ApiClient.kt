@@ -35,6 +35,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509KeyManager
 import javax.net.ssl.X509TrustManager
+import kotlin.concurrent.thread
 
 private const val TAG = "ApiClient"
 private const val PREFS_NAME = "immich_cloud_media"
@@ -122,7 +123,8 @@ object ApiClient {
   private fun replaceClient() {
     val old = client
     client = buildClient()
-    old.connectionPool.evictAll()
+    // Closing a TLS connection writes to the network, which Android forbids on the main thread.
+    thread { old.connectionPool.evictAll() }
   }
 
   // Call off the main thread.

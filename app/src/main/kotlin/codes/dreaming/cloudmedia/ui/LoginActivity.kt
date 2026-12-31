@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.security.KeyChain
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,9 +18,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.children
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import codes.dreaming.cloudmedia.R
 import codes.dreaming.cloudmedia.databinding.ActivityLoginBinding
+import codes.dreaming.cloudmedia.databinding.CustomHeaderRowBinding
 import codes.dreaming.cloudmedia.network.ApiClient
 import codes.dreaming.cloudmedia.network.apiBase
 import codes.dreaming.cloudmedia.network.parseHeaders
@@ -41,6 +48,8 @@ class LoginActivity : AppCompatActivity() {
 
     companion object {
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 100
+        private const val STATE_HEADER_NAMES = "header_names"
+        private const val STATE_HEADER_VALUES = "header_values"
         private const val SHIZUKU_PLAY_STORE_URL =
             "https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"
 
@@ -79,6 +88,13 @@ class LoginActivity : AppCompatActivity() {
 
         binding.certificateButton.setOnClickListener { selectCertificate() }
 
+        binding.addHeaderButton.setOnClickListener {
+            animateForm()
+            val name = addHeaderRow().headerName
+            name.requestFocus()
+            WindowCompat.getInsetsController(window, name).show(WindowInsetsCompat.Type.ime())
+        }
+
         binding.loginButton.setOnClickListener { performLogin() }
         binding.saveLanUrl.setOnClickListener { saveLanUrl() }
         binding.logoutButton.setOnClickListener { performLogout() }
@@ -113,6 +129,9 @@ class LoginActivity : AppCompatActivity() {
         }
 
         updateUiState()
+        savedInstanceState?.getStringArray(STATE_HEADER_NAMES)?.let { names ->
+            showHeaderRows(names.zip(savedInstanceState.getStringArray(STATE_HEADER_VALUES).orEmpty()))
+        }
         updateShizukuUi()
         updateMediaPermissionUi()
         if (savedInstanceState == null) handleOAuthCallback(intent)
@@ -237,12 +256,43 @@ class LoginActivity : AppCompatActivity() {
         } else {
             binding.loginForm.visibility = View.VISIBLE
             binding.connectedContainer.visibility = View.GONE
-            binding.customHeadersInput.setText(ApiClient.customHeadersText)
-            binding.customHeadersLayout.error = null
+            showHeaderRows(ApiClient.customHeaders.toList())
+            binding.customHeadersError.isVisible = false
         }
         updateCertificateButton(ApiClient.certificateAlias)
         binding.errorText.visibility = View.GONE
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val pairs = headerRows().map { it.pair() }
+        outState.putStringArray(STATE_HEADER_NAMES, pairs.map { it.first }.toTypedArray())
+        outState.putStringArray(STATE_HEADER_VALUES, pairs.map { it.second }.toTypedArray())
+    }
+
+    private fun headerRows() = binding.customHeaderRows.children.map { CustomHeaderRowBinding.bind(it) }.toList()
+
+    private fun CustomHeaderRowBinding.pair() = headerName.text.toString() to headerValue.text.toString()
+
+    private fun showHeaderRows(pairs: List<Pair<String, String>>) {
+        binding.customHeaderRows.removeAllViews()
+        pairs.forEach { (name, value) -> addHeaderRow(name, value) }
+    }
+
+    private fun addHeaderRow(name: String = "", value: String = ""): CustomHeaderRowBinding {
+        val row = CustomHeaderRowBinding.inflate(layoutInflater, binding.customHeaderRows, true)
+        row.headerName.setText(name)
+        row.headerValue.setText(value)
+        row.headerValueLayout.setEndIconOnClickListener {
+            animateForm()
+            binding.customHeaderRows.removeView(row.root)
+            binding.customHeadersError.isVisible = false
+        }
+        return row
+    }
+
+    private fun animateForm() =
+        TransitionManager.beginDelayedTransition(binding.root, AutoTransition().setOrdering(AutoTransition.ORDERING_TOGETHER).setDuration(200))
 
     private fun updateCertificateButton(alias: String?) {
         binding.certificateButton.text =
@@ -276,13 +326,19 @@ class LoginActivity : AppCompatActivity() {
             showError(getString(R.string.server_url_required))
             return
         }
-        val headers = parseHeaders(binding.customHeadersInput.text.toString())
-        binding.customHeadersLayout.error = when {
+        val rows = headerRows()
+        val headers = parseHeaders(rows.map { it.pair() })
+        val headerError = when {
             headers == null -> getString(R.string.custom_headers_invalid)
             headers.size > 0 && apiBase(serverUrl)?.isHttps != true -> getString(R.string.custom_headers_need_https)
             else -> null
         }
-        if (headers == null || binding.customHeadersLayout.error != null) return
+        binding.customHeadersError.text = headerError
+        binding.customHeadersError.isVisible = headerError != null
+        if (headers == null || headerError != null) {
+            rows.firstOrNull { parseHeaders(listOf(it.pair())) == null }?.headerName?.requestFocus()
+            return
+        }
         ApiClient.saveCustomHeaders(headers)
         setLoading(true)
 

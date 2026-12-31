@@ -50,12 +50,12 @@ Both addresses must expose Immich's public `/api/server/version-history` endpoin
 
 ## Use a server behind a proxy that needs headers
 
-If a proxy such as Cloudflare Access protects your server, enter its headers under **Custom headers** before you sign in, one per line:
+If a proxy such as Cloudflare Access protects your server, add its headers under **Custom headers** before you sign in. Tap **Add header** for each one. Cloudflare Access needs two:
 
-```
-CF-Access-Client-Id: <client id>
-CF-Access-Client-Secret: <client secret>
-```
+| Header name | Value |
+| --- | --- |
+| `CF-Access-Client-Id` | your client ID |
+| `CF-Access-Client-Secret` | your client secret |
 
 The app sends them with every request to your sign-in address, including thumbnails, downloads and video. It sends them only over HTTPS, and never to the local address or to another host after a redirect. They are stored in the app's private storage, like the API key. Signing out clears them, so to change a header, sign out and sign in again.
 

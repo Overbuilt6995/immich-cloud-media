@@ -12,6 +12,8 @@ import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
+import okhttp3.Headers
+import okhttp3.Headers.Companion.headersOf
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -19,8 +21,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.Socket
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -46,6 +50,7 @@ private const val KEY_ACCESS_TOKEN = "access_token"
 private const val KEY_API_KEY = "api_key"
 private const val KEY_ACCOUNT_NAME = "account_name"
 private const val KEY_CERTIFICATE_ALIAS = "certificate_alias"
+private const val KEY_CUSTOM_HEADERS = "custom_headers"
 private const val KEY_OAUTH_STATE = "oauth_state"
 private const val KEY_OAUTH_VERIFIER = "oauth_code_verifier"
 
@@ -60,6 +65,7 @@ object ApiClient {
   @Volatile internal lateinit var media: MediaClient
     private set
   @Volatile private var lanRoute: LanRoute? = null
+  @Volatile private var customHeaders: Headers = headersOf()
   private lateinit var keyManager: KeyChainKeyManager
   private lateinit var cache: Cache
   private var initialized = false
@@ -73,6 +79,7 @@ object ApiClient {
       prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       connectivity = appContext.getSystemService(ConnectivityManager::class.java)
       keyManager = KeyChainKeyManager(appContext)
+      customHeaders = parseHeaders(customHeadersText) ?: headersOf()
 
       cache = Cache(File(appContext.cacheDir, "okhttp_api").apply { mkdirs() }, CACHE_SIZE_BYTES)
       client = buildClient()
@@ -92,7 +99,7 @@ object ApiClient {
       chain.proceed(builder.build())
     }
     val guard = Interceptor { chain ->
-      chain.proceedWithServerCredentials(serverUrl?.toHttpUrlOrNull(), lanRoute)
+      chain.proceedWithServerCredentials(serverUrl?.toHttpUrlOrNull(), lanRoute, customHeaders)
     }
     val builder = OkHttpClient.Builder()
       .clientCertificates(keyManager)
@@ -164,7 +171,7 @@ object ApiClient {
   // Fetch once from the primary address at setup. Normal LAN use needs no WAN request.
   fun fetchServerVersionId(): String? {
     val base = serverUrl?.let(::apiBase) ?: return null
-    return primaryProbe.primaryVersionId(base)
+    return primaryProbe.primaryVersionId(base, customHeaders)
   }
 
   fun saveLanUrl(url: String, versionId: String) {
@@ -191,6 +198,13 @@ object ApiClient {
       replaceClient()
     }
 
+  val customHeadersText: String get() = prefs.getString(KEY_CUSTOM_HEADERS, null).orEmpty()
+
+  fun saveCustomHeaders(headers: Headers) {
+    customHeaders = headers
+    prefs.edit().putString(KEY_CUSTOM_HEADERS, headers.joinToString("\n") { (name, value) -> "$name: $value" }).apply()
+  }
+
   val isLoggedIn: Boolean
     get() = serverUrl != null && (getAccessToken() != null || getApiKey() != null)
 
@@ -209,11 +223,13 @@ object ApiClient {
   @Synchronized
   fun logout() {
     clearLanUrl()
+    customHeaders = headersOf()
     prefs.edit()
       .remove(KEY_ACCESS_TOKEN)
       .remove(KEY_API_KEY)
       .remove(KEY_ACCOUNT_NAME)
       .remove(KEY_CERTIFICATE_ALIAS)
+      .remove(KEY_CUSTOM_HEADERS)
       .apply()
     keyManager.forget()
     replaceClient()
@@ -240,6 +256,7 @@ object ApiClient {
       val response = client.newCall(request).execute()
       val responseBody = response.body?.string() ?: "{}"
       response.close()
+      requireServerResponse(response)
       if (!response.isSuccessful) {
         val msg = try { JSONObject(responseBody).optString("message", "Unknown error") } catch (_: Exception) { "HTTP ${response.code}" }
         return Result.failure(Exception(msg))
@@ -267,6 +284,7 @@ object ApiClient {
       val response = client.newCall(request).execute()
       val responseBody = response.body?.string() ?: "{}"
       response.close()
+      requireServerResponse(response)
       if (!response.isSuccessful) {
         saveApiKey("")
         prefs.edit().remove(KEY_API_KEY).apply()
@@ -285,6 +303,7 @@ object ApiClient {
       Result.success(apiKey)
     } catch (e: Exception) {
       Log.e(TAG, "loginWithApiKey error", e)
+      prefs.edit().remove(KEY_API_KEY).apply()
       Result.failure(e)
     }
   }
@@ -312,6 +331,7 @@ object ApiClient {
 
       client.newCall(request).execute().use { response ->
         val responseBody = response.body?.string() ?: "{}"
+        requireServerResponse(response)
         if (!response.isSuccessful) return Result.failure(Exception(errorMessage(responseBody, response.code)))
         val authUrl = JSONObject(responseBody).optString("url", "")
         if (authUrl.isBlank()) Result.failure(Exception("No URL returned from server")) else Result.success(authUrl)
@@ -343,6 +363,7 @@ object ApiClient {
 
       client.newCall(request).execute().use { response ->
         val responseBody = response.body?.string() ?: "{}"
+        requireServerResponse(response)
         if (!response.isSuccessful) return Result.failure(Exception(errorMessage(responseBody, response.code)))
         val token = JSONObject(responseBody).optString("accessToken", "")
         if (token.isBlank()) return Result.failure(Exception("No access token in response"))
@@ -359,6 +380,14 @@ object ApiClient {
   private fun queryParameter(url: String, name: String): String? =
     url.substringAfter('?', "").split('&').map { it.split('=', limit = 2) }
       .firstOrNull { it[0] == name }?.getOrNull(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+
+  // A proxy such as Cloudflare Access answers a rejected request with a redirect to its own sign-in page.
+  private fun requireServerResponse(response: Response) {
+    val url = response.request.url
+    if (serverUrl?.toHttpUrlOrNull()?.permitsPrimary(url) != true) {
+      throw IOException("The server redirected to ${url.host}. If it is behind a proxy, check the custom headers.")
+    }
+  }
 
   private fun errorMessage(body: String, code: Int): String =
     try { JSONObject(body).optString("message", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
@@ -462,7 +491,7 @@ object ApiClient {
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
       val now = System.currentTimeMillis()
       store.removeAll { it.expiresAt < now }
-      return store.filter { it.matches(url) }
+      return store.filter { it.matches(url) }.withSession(url, getAccessToken())
     }
   }
 }

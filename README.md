@@ -48,6 +48,19 @@ Sign-in and sync requests stay on the primary server. The local connection does 
 
 Both addresses must expose Immich's public `/api/server/version-history` endpoint. The app reads an entry ID from the remote address once when you save, then checks for that ID locally before sending an API key or session cookie. This helps avoid connecting to a different Immich installation at the same private IP. **Prefer HTTPS** because the ID is public and HTTP exposes credentials and media to anyone who can intercept the connection.
 
+## Use a server behind a proxy that needs headers
+
+If a proxy such as Cloudflare Access protects your server, enter its headers under **Custom headers** before you sign in, one per line:
+
+```
+CF-Access-Client-Id: <client id>
+CF-Access-Client-Secret: <client secret>
+```
+
+The app sends them with every request to your sign-in address, including thumbnails, downloads and video. It sends them only over HTTPS, and never to the local address or to another host after a redirect. They are stored in the app's private storage, like the API key. Signing out clears them, so to change a header, sign out and sign in again.
+
+With SSO, the headers cover the app's own requests but not the sign-in page that opens in your browser.
+
 ## An API key needs six permissions
 
 If you log in with an API key, give the key these permissions in Immich under **Account Settings** > **API Keys**. Email/password and SSO logins do not use them. Endpoint paths are relative to your server's `/api`.

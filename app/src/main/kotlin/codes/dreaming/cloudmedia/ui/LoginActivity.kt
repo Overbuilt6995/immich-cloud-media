@@ -21,6 +21,7 @@ import codes.dreaming.cloudmedia.R
 import codes.dreaming.cloudmedia.databinding.ActivityLoginBinding
 import codes.dreaming.cloudmedia.network.ApiClient
 import codes.dreaming.cloudmedia.network.apiBase
+import codes.dreaming.cloudmedia.network.parseHeaders
 import codes.dreaming.cloudmedia.util.CloudProviderCommand
 import codes.dreaming.cloudmedia.util.ShizukuHelper
 import kotlinx.coroutines.Dispatchers
@@ -236,6 +237,8 @@ class LoginActivity : AppCompatActivity() {
         } else {
             binding.loginForm.visibility = View.VISIBLE
             binding.connectedContainer.visibility = View.GONE
+            binding.customHeadersInput.setText(ApiClient.customHeadersText)
+            binding.customHeadersLayout.error = null
         }
         updateCertificateButton(ApiClient.certificateAlias)
         binding.errorText.visibility = View.GONE
@@ -273,6 +276,14 @@ class LoginActivity : AppCompatActivity() {
             showError(getString(R.string.server_url_required))
             return
         }
+        val headers = parseHeaders(binding.customHeadersInput.text.toString())
+        binding.customHeadersLayout.error = when {
+            headers == null -> getString(R.string.custom_headers_invalid)
+            headers.size > 0 && apiBase(serverUrl)?.isHttps != true -> getString(R.string.custom_headers_need_https)
+            else -> null
+        }
+        if (headers == null || binding.customHeadersLayout.error != null) return
+        ApiClient.saveCustomHeaders(headers)
         setLoading(true)
 
         if (authMode == AuthMode.SSO) {

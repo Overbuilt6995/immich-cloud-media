@@ -28,6 +28,11 @@
     <string name="certificate_selected">Using: %s</string>
     <string name="invalid_certificate">The Client Certificate is invalid</string>
 
+    <string name="custom_headers_hint">Custom headers (optional)</string>
+    <string name="custom_headers_help">For a server behind a proxy such as Cloudflare Access. One per line, written as Name: value. Sent only to this server, over HTTPS.</string>
+    <string name="custom_headers_invalid">Write one header per line as Name: value. Cookie, x-api-key and headers the app sets itself are not allowed.</string>
+    <string name="custom_headers_need_https">Custom headers need a server URL that starts with https://</string>
+
     <string name="shizuku_setup_title">Automatic Setup (Shizuku/Sui)</string>
     <string name="shizuku_setup_description">Use Shizuku or Sui to set up the cloud photo picker automatically without a computer.</string>
     <string name="shizuku_enable_button">Enable via Shizuku/Sui</string>

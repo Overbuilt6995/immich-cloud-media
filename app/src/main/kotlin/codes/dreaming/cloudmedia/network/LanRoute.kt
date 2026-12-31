@@ -1,5 +1,7 @@
 package codes.dreaming.cloudmedia.network
 
+import okhttp3.Headers
+import okhttp3.Headers.Companion.headersOf
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -20,14 +22,18 @@ internal fun apiBase(url: String): HttpUrl? {
   return base.newBuilder().encodedPath("$prefix/api/").build()
 }
 
-private fun HttpUrl.sameOrigin(other: HttpUrl) =
+internal fun HttpUrl.sameOrigin(other: HttpUrl) =
   scheme == other.scheme && host == other.host && port == other.port
 
 // A primary proxy can upgrade HTTP to HTTPS on a different port on the same host.
 internal fun HttpUrl.permitsPrimary(target: HttpUrl) =
   host == target.host && (target.isHttps || !isHttps)
 
-internal fun Interceptor.Chain.proceedWithServerCredentials(primary: HttpUrl?, route: LanRoute?): Response {
+internal fun Interceptor.Chain.proceedWithServerCredentials(
+  primary: HttpUrl?,
+  route: LanRoute?,
+  customHeaders: Headers = headersOf(),
+): Response {
   val request = request()
   val attempt = request.tag(LanRoute.Attempt::class.java)
   val allowed = if (attempt != null) {
@@ -37,7 +43,7 @@ internal fun Interceptor.Chain.proceedWithServerCredentials(primary: HttpUrl?, r
     primary?.permitsPrimary(request.url) == true
   }
   val response = if (allowed) {
-    proceed(request)
+    proceed(if (attempt == null) request.withCustomHeaders(primary, customHeaders) else request)
   } else {
     proceed(request.newBuilder().removeHeader("x-api-key").removeHeader("Cookie").build())
   }
@@ -46,11 +52,11 @@ internal fun Interceptor.Chain.proceedWithServerCredentials(primary: HttpUrl?, r
   else response
 }
 
-internal fun OkHttpClient.primaryVersionId(base: HttpUrl): String? {
+internal fun OkHttpClient.primaryVersionId(base: HttpUrl, customHeaders: Headers = headersOf()): String? {
   val setup = newBuilder()
     .followRedirects(true)
     .addNetworkInterceptor { chain ->
-      val response = chain.proceed(chain.request())
+      val response = chain.proceed(chain.request().withCustomHeaders(base, customHeaders))
       val target = response.header("Location")?.let { response.request.url.resolve(it) }
       if (target != null && !response.request.url.permitsPrimary(target)) {
         response.newBuilder().removeHeader("Location").build()
